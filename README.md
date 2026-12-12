@@ -42,7 +42,9 @@ The script downloads `https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz`
 
 ## Releases
 
-The `Build and release` workflow supports reviewed manual dispatch. First update `versions/current-ffmpeg-version.txt` after reviewing an official release, then enter that exact version. The workflow rejects versions that differ from this reviewed baseline or already have a Git tag, verifies the official signature, and computes the archive SHA-256 before compiling. It runs on GitHub's native arm64 `macos-15` runner and checks that Rosetta is not active. After smoke-testing the binaries and publishing the Release, a separate Homebrew job downloads the package, computes its checksum, checks out `magalab/homebrew-tap`, writes the Formula, and commits and pushes it using the same pattern as the Meow release workflow. A final native arm64 job installs and tests the tap Formula. Configure the `HOMEBREW_TAP_TOKEN` repository secret with write access to the tap before running a release. The weekly upstream check opens a review issue for a newer FFmpeg stable release and never publishes automatically.
+The `Build and release` workflow checks the official FFmpeg archive every Monday at 08:17 UTC. When the archive lists a stable version newer than the repository's latest `ffmpeg-v*` tag, the workflow verifies the official source signature, computes the archive SHA-256, builds and smoke-tests on macOS 15 arm64, and publishes a GitHub Release. It then computes the release package checksum, updates the Formula in `magalab/homebrew-tap`, and installs and tests the published Formula. Configure the `HOMEBREW_TAP_TOKEN` repository secret with write access to the tap.
+
+Run the workflow manually with a blank version to check upstream immediately. An explicit version selects an official release. Specifying the latest already-tagged version retries the Homebrew steps using its existing Release. You can also re-run failed jobs from the original run.
 
 The formula is arm64-only and declares macOS 15 as its minimum. The tap token should be limited to `magalab/homebrew-tap`.
 

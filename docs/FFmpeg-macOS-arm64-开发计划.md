@@ -37,7 +37,6 @@ OSXExperts 页面可用来对照其当前列出的 x264/x265、VPx/AOM、Opus、
 建议新增：
 
 - `.github/workflows/build-ffmpeg-macos-arm64.yml`：CI 与发布入口
-- `.github/workflows/check-ffmpeg-upstream.yml`：定期检查 FFmpeg 官方发行归档，只创建待审核 issue
 - `scripts/build-ffmpeg-macos-arm64.sh`：按锁定版本/commit 构建 x264、x265、libvpx、libogg、libvorbis、SVT-AV1、LAME、Opus 和 FFmpeg，并整理二进制、元数据、许可证、各源码归档、压缩包和校验文件
 - `scripts/publish-tap-formula.sh`：生成并提交 tap formula
 - `README.md`：构建参数、功能清单、更新方式与许可证说明
@@ -49,7 +48,7 @@ OSXExperts 页面可用来对照其当前列出的 x264/x265、VPx/AOM、Opus、
 
 ### 阶段 A：确认构建基线
 
-1. 跟随 FFmpeg 官方稳定发布 tag。自动发现新 tag 后只创建待审核更新；审核确认后锁定官方 tag 对应的不可变 commit。不得从浮动分支或未审核第三方镜像构建。依赖同样固定 tag/commit 和校验值。
+1. 跟随 FFmpeg 官方稳定发布 tag。自动发现更新版本后，验证该精确版本的官方源码归档签名并记录 SHA-256。依赖同样固定 tag/commit 和校验值。
 2. 首版启用 x264、x265、libvpx、libvorbis、SVT-AV1、LAME 和 Opus；构建使用 `--enable-gpl` 及相应 `--enable-lib*` 选项。分发前审查 GPL 条件并随二进制提供 FFmpeg 和全部外部依赖源码与构建材料。
 3. 形成 configure 参数，并保留完整 configure 输出、`ffmpeg -buildconf` 和最终启用组件清单作为审计材料。
 4. 设定 `MACOSX_DEPLOYMENT_TARGET=15.0`，确认 SDK、编译器和依赖不会意外提高最低系统版本。支持范围写明 macOS 15 及以上。
@@ -64,7 +63,7 @@ OSXExperts 页面可用来对照其当前列出的 x264/x265、VPx/AOM、Opus、
 
 ### 阶段 C：GitHub Actions 自动化与发布
 
-1. `workflow_dispatch` 只要求输入精确官方 FFmpeg 版本；工作流核验官方签名后自行计算并记录源码归档 SHA-256。每周检查官方 release archive；发现比 `versions/current-ffmpeg-version.txt` 更新的稳定版本时只创建待审核 issue，不自动构建或发布。审核后更新版本基线，再手动运行发布工作流。
+1. 每周一 08:17 UTC 检查官方发布归档，发现比仓库最新 `ffmpeg-v*` tag 更新的稳定版本时自动构建和发布。工作流核验官方签名并记录源码归档 SHA-256。也可手动触发，留空时立即检查上游，输入精确版本时处理指定版本。
 2. 使用 `macos-15` 标准 arm64 runner；工作流权限遵循最小权限原则。
 3. 从干净 runner 构建；源码归档在校验 SHA-256 后才解压，不复用未经校验的构建产物。
 4. 在 arm64 runner 上对产物实际执行 VideoToolbox H.264/AAC、libx264/libx265、VP8/VP9、SVT-AV1、LAME MP3、libopus 和 libvorbis 编码，以及 H.264 解码/缩放验收。验收通过后再创建 GitHub Release。
@@ -90,7 +89,7 @@ OSXExperts 页面可用来对照其当前列出的 x264/x265、VPx/AOM、Opus、
 - `ffmpeg -version` / `ffprobe -version` 成功；功能清单中的代表性场景通过验证。
 - Release 包附带 SHA-256、构建版本、许可证材料；启用 GPL 时附带对应源码和构建材料。
 - `magalab/homebrew-tap` 中的 formula 与 `magalab/ffmpeg` Release 版本、下载 URL、SHA-256 一致；在干净 macOS 15 arm64 runner 上安装和基本调用通过。
-- 构建使用审核过的 FFmpeg 官方 tag 对应源码，并可从归档材料追溯依赖和构建环境。
+- 构建使用签名验证通过的 FFmpeg 官方版本源码，并可从归档材料追溯依赖和构建环境。
 - 文档清楚列出已启用与未承诺的功能、最低系统版本及版本更新步骤。
 
 ## 6. Codex 执行提示

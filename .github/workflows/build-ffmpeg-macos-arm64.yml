@@ -1,53 +1,84 @@
 name: Build and release
 
 on:
+  schedule:
+    - cron: '17 8 * * 1'
   workflow_dispatch:
     inputs:
       version:
-        description: Exact official FFmpeg release version, without a v prefix
-        required: true
+        description: Official FFmpeg version without a v prefix (blank checks upstream)
+        required: false
         type: string
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ffmpeg-release
+  cancel-in-progress: false
 
 jobs:
-  build:
+  resolve:
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
-    runs-on: macos-15
+      build: ${{ steps.release.outputs.build }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Resolve and validate release inputs
+      - name: Resolve official FFmpeg release
         id: release
-        shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ -n "$HOMEBREW_TAP_TOKEN" ]] || { echo 'HOMEBREW_TAP_TOKEN must be configured before release.' >&2; exit 1; }
           version="$INPUT_VERSION"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
-          current="$(tr -d '[:space:]' < versions/current-ffmpeg-version.txt)"
-          [[ "$version" == "$current" ]] || {
-            echo "Requested FFmpeg $version does not match reviewed baseline $current; update versions/current-ffmpeg-version.txt first." >&2
+          if [[ -z "$version" ]]; then
+            version="$(curl --fail --location --retry 3 https://ffmpeg.org/releases/ \
+              | python3 -c 'import re,sys; versions={tuple(map(int,m.split("."))) for m in re.findall(r"ffmpeg-(\d+(?:\.\d+){1,2})\.tar\.xz",sys.stdin.read())}; print(".".join(map(str,max(versions))) if versions else "")')"
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
+            echo 'Could not resolve a valid FFmpeg release version.' >&2
             exit 1
           }
-          tag="ffmpeg-v$version"
-          existing="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
-            --jq "[.[] | select(.ref == \"refs/tags/$tag\")] | length")"
-          [[ "$existing" == 0 ]] || { echo "Git tag $tag already exists." >&2; exit 1; }
+
+          latest_tag="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/ffmpeg-v" \
+            | jq -r '.[].ref | select(test("^refs/tags/ffmpeg-v[0-9]+\\.[0-9]+(\\.[0-9]+)?$")) | ltrimstr("refs/tags/ffmpeg-v")' \
+            | sort -V | tail -n 1)"
+          if [[ -n "$latest_tag" && "$(printf '%s\n%s\n' "$version" "$latest_tag" | sort -V | tail -n 1)" != "$version" ]]; then
+            echo "Skipping FFmpeg $version because $latest_tag is already tagged."
+            exit 0
+          fi
+          if [[ "$version" == "$latest_tag" && -z "$INPUT_VERSION" ]]; then
+            echo "FFmpeg $version is already tagged."
+            exit 0
+          fi
+
+          [[ -n "$HOMEBREW_TAP_TOKEN" ]] || { echo 'HOMEBREW_TAP_TOKEN must be configured before release.' >&2; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == "$latest_tag" ]]; then
+            echo "Reusing the existing FFmpeg $version release."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Building FFmpeg $version."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
 
       - name: Verify official FFmpeg source signature
         id: source
         shell: bash
         env:
-          FFMPEG_VERSION: ${{ steps.release.outputs.version }}
+          FFMPEG_VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
           if ! command -v gpg >/dev/null 2>&1; then
@@ -81,7 +112,7 @@ jobs:
 
       - name: Build FFmpeg
         env:
-          FFMPEG_VERSION: ${{ steps.release.outputs.version }}
+          FFMPEG_VERSION: ${{ needs.resolve.outputs.version }}
           FFMPEG_SHA256: ${{ steps.source.outputs.sha256 }}
           FFMPEG_SOURCE_ARCHIVE: ${{ steps.source.outputs.archive }}
           FFMPEG_SOURCE_SIGNATURE: ${{ steps.source.outputs.signature }}
@@ -92,7 +123,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          archive="dist/ffmpeg-${{ steps.release.outputs.version }}-macos15-arm64.tar.gz"
+          archive="dist/ffmpeg-${{ needs.resolve.outputs.version }}-macos15-arm64.tar.gz"
           package="$RUNNER_TEMP/ffmpeg-package"
           mkdir -p "$package"
           tar -xzf "$archive" -C "$package"
@@ -173,7 +204,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version='${{ steps.release.outputs.version }}'
+          version='${{ needs.resolve.outputs.version }}'
           tag="ffmpeg-v$version"
           shopt -s nullglob
           assets=(dist/ffmpeg-"$version"-macos15-arm64*)
@@ -183,7 +214,12 @@ jobs:
 
   homebrew:
     name: Update Homebrew tap
-    needs: build
+    needs: [resolve, build]
+    if: >-
+      ${{ !cancelled() && needs.resolve.result == 'success' &&
+      needs.resolve.outputs.version != '' &&
+      (needs.build.result == 'success' ||
+      (needs.build.result == 'skipped' && needs.resolve.outputs.build == 'false')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -195,7 +231,7 @@ jobs:
         id: download
         env:
           GH_TOKEN: ${{ github.token }}
-          FFMPEG_VERSION: ${{ needs.build.outputs.version }}
+          FFMPEG_VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
@@ -217,7 +253,7 @@ jobs:
 
       - name: Update formula and push tap
         env:
-          FFMPEG_VERSION: ${{ needs.build.outputs.version }}
+          FFMPEG_VERSION: ${{ needs.resolve.outputs.version }}
           PACKAGE_SHA256: ${{ steps.download.outputs.package_sha256 }}
           TAP_DIRECTORY: tap
         run: |
