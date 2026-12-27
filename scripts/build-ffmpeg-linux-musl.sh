@@ -4,7 +4,9 @@ set -euo pipefail
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 [[ "$(uname -s)" == Linux ]] || fail "This build must run on Linux."
-ldd --version 2>&1 | grep -qi musl || fail "This build must run on a musl-based Linux environment (such as Alpine Linux)."
+[[ -n "$(compgen -G '/lib/ld-musl-*.so.1' || true)" ]] \
+  || (ldd --version 2>&1 || true) | grep -qi musl \
+  || fail "This build must run on a musl-based Linux environment (such as Alpine Linux)."
 
 MACHINE="$(uname -m)"
 case "$MACHINE" in
