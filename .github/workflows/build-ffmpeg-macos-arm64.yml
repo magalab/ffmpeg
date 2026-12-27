@@ -9,6 +9,11 @@ on:
         description: Official FFmpeg version without a v prefix (blank checks upstream)
         required: false
         type: string
+      rebuild:
+        description: Rebuild and upload assets even if the version is already tagged
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -28,6 +33,7 @@ jobs:
         id: release
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REBUILD: ${{ inputs.rebuild }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -49,14 +55,14 @@ jobs:
             echo "Skipping FFmpeg $version because $latest_tag is already tagged."
             exit 0
           fi
-          if [[ "$version" == "$latest_tag" && -z "$INPUT_VERSION" ]]; then
+          if [[ "$version" == "$latest_tag" && -z "$INPUT_VERSION" && "$INPUT_REBUILD" != "true" ]]; then
             echo "FFmpeg $version is already tagged."
             exit 0
           fi
 
           [[ -n "$HOMEBREW_TAP_TOKEN" ]] || { echo 'HOMEBREW_TAP_TOKEN must be configured before release.' >&2; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [[ "$version" == "$latest_tag" ]]; then
+          if [[ "$version" == "$latest_tag" && "$INPUT_REBUILD" != "true" ]]; then
             echo "Reusing the existing FFmpeg $version release."
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
@@ -64,12 +70,11 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
-  build:
+  build-macos:
+    name: Build macOS arm64
     needs: resolve
     if: needs.resolve.outputs.build == 'true'
     runs-on: macos-15
-    permissions:
-      contents: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -116,6 +121,7 @@ jobs:
           FFMPEG_SHA256: ${{ steps.source.outputs.sha256 }}
           FFMPEG_SOURCE_ARCHIVE: ${{ steps.source.outputs.archive }}
           FFMPEG_SOURCE_SIGNATURE: ${{ steps.source.outputs.signature }}
+          INCLUDE_SOURCES: "1"
           JOBS: "2"
         run: ./scripts/build-ffmpeg-macos-arm64.sh
 
@@ -199,7 +205,191 @@ jobs:
           "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
             -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vorbis-smoke.ogg" | grep -qx vorbis
 
-      - name: Create GitHub Release
+      - name: Upload macOS build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos-arm64
+          path: |
+            dist/ffmpeg-${{ needs.resolve.outputs.version }}-*
+            !dist/*.log
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux ${{ matrix.arch }} (musl static)
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            expected_machine: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            expected_machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Confirm native architecture
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == "${{ matrix.expected_machine }}" ]] || {
+            echo "Expected ${{ matrix.expected_machine }}, got $(uname -m)" >&2
+            exit 1
+          }
+
+      - name: Verify official FFmpeg source signature
+        id: source
+        env:
+          FFMPEG_VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/ffmpeg-$FFMPEG_VERSION.tar.xz"
+          signature="$source.asc"
+          key="$RUNNER_TEMP/ffmpeg-devel.asc"
+          curl --fail --location --retry 3 --output "$source" "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
+          curl --fail --location --retry 3 --output "$signature" "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz.asc"
+          curl --fail --location --retry 3 --output "$key" https://ffmpeg.org/ffmpeg-devel.asc
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 -p "$GNUPGHOME"
+          gpg --batch --homedir "$GNUPGHOME" --import "$key"
+          expected_fingerprint=FCF986EA15E6E293A5644F10B4322F04D67658D8
+          actual_fingerprint="$(gpg --batch --homedir "$GNUPGHOME" --with-colons --fingerprint "$expected_fingerprint" | awk -F: '$1 == "fpr" { print $10; exit }')"
+          [[ "$actual_fingerprint" == "$expected_fingerprint" ]]
+          gpg --batch --homedir "$GNUPGHOME" --verify "$signature" "$source"
+          actual_sha256="$(sha256sum "$source" | awk '{print $1}')"
+          echo "sha256=$actual_sha256" >> "$GITHUB_OUTPUT"
+          echo "archive=$source" >> "$GITHUB_OUTPUT"
+          echo "signature=$signature" >> "$GITHUB_OUTPUT"
+
+      - name: Build static FFmpeg in Alpine musl container
+        env:
+          FFMPEG_VERSION: ${{ needs.resolve.outputs.version }}
+          FFMPEG_SHA256: ${{ steps.source.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$RUNNER_TEMP:/tmp/runner" \
+            -w /work \
+            -e FFMPEG_VERSION="$FFMPEG_VERSION" \
+            -e FFMPEG_SHA256="$FFMPEG_SHA256" \
+            -e FFMPEG_SOURCE_ARCHIVE="/tmp/runner/ffmpeg-$FFMPEG_VERSION.tar.xz" \
+            -e FFMPEG_SOURCE_SIGNATURE="/tmp/runner/ffmpeg-$FFMPEG_VERSION.tar.xz.asc" \
+            -e INCLUDE_SOURCES="0" \
+            -e JOBS="$(nproc)" \
+            alpine:3.21 \
+            sh -eu -c '
+              apk add --no-cache \
+                bash build-base cmake curl git perl pkgconfig \
+                tar xz bzip2 gzip diffutils coreutils linux-headers \
+                nasm zlib-dev zlib-static bzip2-dev bzip2-static
+              ./scripts/build-ffmpeg-linux-musl.sh
+              chown -R '"$(id -u):$(id -g)"' /work/dist
+            '
+
+      - name: Smoke-test static package on Ubuntu host
+        run: |
+          set -euo pipefail
+          archive="dist/ffmpeg-${{ needs.resolve.outputs.version }}-linux-${{ matrix.arch }}.tar.gz"
+          package="$RUNNER_TEMP/ffmpeg-package"
+          mkdir -p "$package"
+          tar -xzf "$archive" -C "$package"
+          ffmpeg="$package/bin/ffmpeg"
+          ffprobe="$package/bin/ffprobe"
+          for binary in "$ffmpeg" "$ffprobe"; do
+            file "$binary" | grep -q 'statically linked'
+            if readelf -d "$binary" 2>/dev/null | grep -q 'NEEDED'; then
+              echo "Unexpected shared library dependency in $binary" >&2
+              readelf -d "$binary" >&2
+              exit 1
+            fi
+          done
+          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libx264
+          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libmp3lame
+          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libopus
+          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libx265
+          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libvpx
+          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libvpx-vp9
+          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libvorbis
+          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libsvtav1
+          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q ' aac '
+          "$ffmpeg" -hide_banner -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=30' \
+            -f lavfi -i 'sine=frequency=1000:sample_rate=48000:duration=1' \
+            -c:v libx264 -preset ultrafast -b:v 500k -c:a aac -b:a 96k -shortest \
+            "$RUNNER_TEMP/ffmpeg-smoke.mp4"
+          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-smoke.mp4" | grep -qx h264
+          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
+            -c:v libx265 -preset ultrafast -x265-params log-level=error "$RUNNER_TEMP/ffmpeg-hevc-smoke.mp4"
+          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-hevc-smoke.mp4" | grep -qx hevc
+          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
+            -pix_fmt yuv420p10le -c:v libx265 -preset ultrafast -x265-params log-level=error \
+            "$RUNNER_TEMP/ffmpeg-hevc10-smoke.mp4"
+          "$ffprobe" -v error -select_streams v:0 -show_entries stream=pix_fmt \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-hevc10-smoke.mp4" | grep -qx yuv420p10le
+          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
+            -pix_fmt yuv420p12le -c:v libx265 -preset ultrafast -x265-params log-level=error \
+            "$RUNNER_TEMP/ffmpeg-hevc12-smoke.mp4"
+          "$ffprobe" -v error -select_streams v:0 -show_entries stream=pix_fmt \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-hevc12-smoke.mp4" | grep -qx yuv420p12le
+          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
+            -c:v libvpx -deadline realtime -cpu-used 8 -b:v 500k "$RUNNER_TEMP/ffmpeg-vp8-smoke.webm"
+          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vp8-smoke.webm" | grep -qx vp8
+          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
+            -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 500k "$RUNNER_TEMP/ffmpeg-vp9-smoke.webm"
+          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vp9-smoke.webm" | grep -qx vp9
+          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
+            -c:v libsvtav1 -preset 12 -crf 45 "$RUNNER_TEMP/ffmpeg-av1-smoke.mkv"
+          "$ffmpeg" -hide_banner -v error -i "$RUNNER_TEMP/ffmpeg-smoke.mp4" \
+            -vf scale=160:120 -f null -
+          "$ffmpeg" -hide_banner -v error -y -f lavfi \
+            -i 'sine=frequency=440:sample_rate=48000:duration=1' -ac 2 \
+            -c:a libopus "$RUNNER_TEMP/ffmpeg-opus-smoke.ogg"
+          "$ffmpeg" -hide_banner -v error -y -f lavfi \
+            -i 'sine=frequency=440:sample_rate=44100:duration=1' \
+            -c:a libmp3lame "$RUNNER_TEMP/ffmpeg-mp3-smoke.mp3"
+          "$ffmpeg" -hide_banner -v error -y -f lavfi \
+            -i 'sine=frequency=440:sample_rate=48000:duration=1' \
+            -c:a libvorbis "$RUNNER_TEMP/ffmpeg-vorbis-smoke.ogg"
+          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-opus-smoke.ogg" | grep -qx opus
+          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-mp3-smoke.mp3" | grep -qx mp3
+          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vorbis-smoke.ogg" | grep -qx vorbis
+
+      - name: Upload Linux build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-${{ matrix.arch }}
+          path: |
+            dist/ffmpeg-${{ needs.resolve.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
+            dist/ffmpeg-${{ needs.resolve.outputs.version }}-linux-${{ matrix.arch }}.tar.gz.sha256
+            dist/ffmpeg-${{ needs.resolve.outputs.version }}-linux-${{ matrix.arch }}-build-metadata.txt
+          if-no-files-found: error
+
+  release:
+    name: Create or update GitHub Release
+    needs: [resolve, build-macos, build-linux]
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -207,19 +397,28 @@ jobs:
           version='${{ needs.resolve.outputs.version }}'
           tag="ffmpeg-v$version"
           shopt -s nullglob
-          assets=(dist/ffmpeg-"$version"-macos15-arm64*)
+          assets=()
+          for file in dist/ffmpeg-"$version"-*; do
+            [[ "$file" == *.log ]] && continue
+            assets+=("$file")
+          done
           ((${#assets[@]} > 0))
-          gh release create "$tag" "${assets[@]}" --title "FFmpeg $version for macOS arm64" \
-            --notes "FFmpeg $version for Apple Silicon Macs running macOS 15 or later. Includes x264 H.264, x265 HEVC, libvpx VP8/VP9, SVT-AV1, LAME MP3, libopus, and libvorbis encoding. Source archives and license materials are attached."
+          notes="FFmpeg $version for macOS 15+ (Apple Silicon arm64) and Linux (amd64 / arm64, fully static musl). Includes x264 H.264, x265 HEVC (8/10/12-bit), libvpx VP8/VP9, SVT-AV1, LAME MP3, libopus, and libvorbis encoding. Source archives and license materials are attached."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+            gh release edit "$tag" --title "FFmpeg $version" --notes "$notes"
+          else
+            gh release create "$tag" "${assets[@]}" --title "FFmpeg $version" --notes "$notes"
+          fi
 
   homebrew:
     name: Update Homebrew tap
-    needs: [resolve, build]
+    needs: [resolve, release]
     if: >-
       ${{ !cancelled() && needs.resolve.result == 'success' &&
       needs.resolve.outputs.version != '' &&
-      (needs.build.result == 'success' ||
-      (needs.build.result == 'skipped' && needs.resolve.outputs.build == 'false')) }}
+      (needs.release.result == 'success' ||
+      (needs.release.result == 'skipped' && needs.resolve.outputs.build == 'false')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -273,3 +472,37 @@ jobs:
           brew trust --formula magalab/tap/ffmpeg
           brew install magalab/homebrew-tap/ffmpeg
           brew test ffmpeg
+
+  test-mise:
+    name: Install and test via mise (${{ matrix.name }})
+    needs: [resolve, release]
+    if: >-
+      ${{ !cancelled() && needs.resolve.result == 'success' &&
+      needs.resolve.outputs.version != '' &&
+      (needs.release.result == 'success' ||
+      (needs.release.result == 'skipped' && needs.resolve.outputs.build == 'false')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            runner: ubuntu-24.04
+          - name: linux-arm64
+            runner: ubuntu-24.04-arm
+          - name: macos-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - name: Install mise and verify ffmpeg release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FFMPEG_VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://mise.run | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          mise use -g "github:${GITHUB_REPOSITORY}[version_prefix=ffmpeg-v]@${FFMPEG_VERSION}"
+          mise exec -- ffmpeg -version
+          mise exec -- ffprobe -version

@@ -359,54 +359,33 @@ cp "$ROOT_DIR/scripts/build-ffmpeg-macos-arm64.sh" "$PACKAGE_ROOT/share/ffmpeg-b
   printf 'xcode=%s\n' "$(xcodebuild -version | tr '\n' ' ')"
   printf 'clang=%s\n' "$(clang --version | head -n 1)"
   printf 'sdk=%s\n' "$(xcrun --sdk macosx --show-sdk-version)"
-  printf 'configure_log=configure.log\n'
 } > "$PACKAGE_ROOT/share/ffmpeg-build/build-metadata.txt"
 
 PACKAGE_NAME="ffmpeg-$FFMPEG_VERSION-macos15-arm64"
-cp "$SOURCE_ARCHIVE" "$ROOT_DIR/dist/$PACKAGE_NAME-ffmpeg-source.tar.xz"
-cp "$SOURCE_SIGNATURE" "$ROOT_DIR/dist/$PACKAGE_NAME-ffmpeg-source.tar.xz.asc"
-cp "$X264_SOURCE_ARCHIVE" "$ROOT_DIR/dist/$PACKAGE_NAME-x264-source.tar.gz"
-cp "$LAME_ARCHIVE" "$ROOT_DIR/dist/$PACKAGE_NAME-lame-source.tar.gz"
-cp "$OPUS_ARCHIVE" "$ROOT_DIR/dist/$PACKAGE_NAME-opus-source.tar.gz"
-cp "$X265_ARCHIVE" "$ROOT_DIR/dist/$PACKAGE_NAME-x265-source.tar.gz"
-cp "$LIBVPX_ARCHIVE" "$ROOT_DIR/dist/$PACKAGE_NAME-libvpx-source.tar.gz"
-cp "$LIBOGG_ARCHIVE" "$ROOT_DIR/dist/$PACKAGE_NAME-libogg-source.tar.gz"
-cp "$LIBVORBIS_ARCHIVE" "$ROOT_DIR/dist/$PACKAGE_NAME-libvorbis-source.tar.xz"
-cp "$SVT_AV1_ARCHIVE" "$ROOT_DIR/dist/$PACKAGE_NAME-svt-av1-source.tar.bz2"
-shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME-ffmpeg-source.tar.xz" > "$ROOT_DIR/dist/$PACKAGE_NAME-ffmpeg-source.tar.xz.sha256"
-shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME-x264-source.tar.gz" > "$ROOT_DIR/dist/$PACKAGE_NAME-x264-source.tar.gz.sha256"
-shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME-lame-source.tar.gz" > "$ROOT_DIR/dist/$PACKAGE_NAME-lame-source.tar.gz.sha256"
-shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME-opus-source.tar.gz" > "$ROOT_DIR/dist/$PACKAGE_NAME-opus-source.tar.gz.sha256"
-shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME-x265-source.tar.gz" > "$ROOT_DIR/dist/$PACKAGE_NAME-x265-source.tar.gz.sha256"
-shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME-libvpx-source.tar.gz" > "$ROOT_DIR/dist/$PACKAGE_NAME-libvpx-source.tar.gz.sha256"
-shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME-libogg-source.tar.gz" > "$ROOT_DIR/dist/$PACKAGE_NAME-libogg-source.tar.gz.sha256"
-shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME-libvorbis-source.tar.xz" > "$ROOT_DIR/dist/$PACKAGE_NAME-libvorbis-source.tar.xz.sha256"
-shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME-svt-av1-source.tar.bz2" > "$ROOT_DIR/dist/$PACKAGE_NAME-svt-av1-source.tar.bz2.sha256"
-cp "$BUILD_ROOT/x264-configure.log" "$ROOT_DIR/dist/$PACKAGE_NAME-x264-configure.log"
-cp "$BUILD_ROOT/x264-build.log" "$ROOT_DIR/dist/$PACKAGE_NAME-x264-build.log"
-cp "$BUILD_ROOT/x264-install.log" "$ROOT_DIR/dist/$PACKAGE_NAME-x264-install.log"
-cp "$BUILD_ROOT/lame-configure.log" "$ROOT_DIR/dist/$PACKAGE_NAME-lame-configure.log"
-cp "$BUILD_ROOT/lame-build.log" "$ROOT_DIR/dist/$PACKAGE_NAME-lame-build.log"
-cp "$BUILD_ROOT/opus-configure.log" "$ROOT_DIR/dist/$PACKAGE_NAME-opus-configure.log"
-cp "$BUILD_ROOT/opus-build.log" "$ROOT_DIR/dist/$PACKAGE_NAME-opus-build.log"
-for dependency in libogg libvorbis libvpx x265 svt-av1; do
-  for log_type in configure build install; do
-    log="$BUILD_ROOT/$dependency-$log_type.log"
-    [[ ! -f "$log" ]] || cp "$log" "$ROOT_DIR/dist/$PACKAGE_NAME-$dependency-$log_type.log"
-  done
-done
-for depth in 10bit 12bit; do
-  cp "$BUILD_ROOT/x265-$depth-configure.log" "$ROOT_DIR/dist/$PACKAGE_NAME-x265-$depth-configure.log"
-  cp "$BUILD_ROOT/x265-$depth-build.log" "$ROOT_DIR/dist/$PACKAGE_NAME-x265-$depth-build.log"
-done
+SOURCE_PREFIX="ffmpeg-$FFMPEG_VERSION"
+INCLUDE_SOURCES="${INCLUDE_SOURCES:-1}"
+if [[ "$INCLUDE_SOURCES" == "1" ]]; then
+  cp "$SOURCE_ARCHIVE" "$ROOT_DIR/dist/$SOURCE_PREFIX-ffmpeg-source.tar.xz"
+  cp "$SOURCE_SIGNATURE" "$ROOT_DIR/dist/$SOURCE_PREFIX-ffmpeg-source.tar.xz.asc"
+  cp "$X264_SOURCE_ARCHIVE" "$ROOT_DIR/dist/$SOURCE_PREFIX-x264-source.tar.gz"
+  cp "$LAME_ARCHIVE" "$ROOT_DIR/dist/$SOURCE_PREFIX-lame-source.tar.gz"
+  cp "$OPUS_ARCHIVE" "$ROOT_DIR/dist/$SOURCE_PREFIX-opus-source.tar.gz"
+  cp "$X265_ARCHIVE" "$ROOT_DIR/dist/$SOURCE_PREFIX-x265-source.tar.gz"
+  cp "$LIBVPX_ARCHIVE" "$ROOT_DIR/dist/$SOURCE_PREFIX-libvpx-source.tar.gz"
+  cp "$LIBOGG_ARCHIVE" "$ROOT_DIR/dist/$SOURCE_PREFIX-libogg-source.tar.gz"
+  cp "$LIBVORBIS_ARCHIVE" "$ROOT_DIR/dist/$SOURCE_PREFIX-libvorbis-source.tar.xz"
+  cp "$SVT_AV1_ARCHIVE" "$ROOT_DIR/dist/$SOURCE_PREFIX-svt-av1-source.tar.bz2"
+  shasum -a 256 "$ROOT_DIR/dist/$SOURCE_PREFIX-ffmpeg-source.tar.xz" > "$ROOT_DIR/dist/$SOURCE_PREFIX-ffmpeg-source.tar.xz.sha256"
+  shasum -a 256 "$ROOT_DIR/dist/$SOURCE_PREFIX-x264-source.tar.gz" > "$ROOT_DIR/dist/$SOURCE_PREFIX-x264-source.tar.gz.sha256"
+  shasum -a 256 "$ROOT_DIR/dist/$SOURCE_PREFIX-lame-source.tar.gz" > "$ROOT_DIR/dist/$SOURCE_PREFIX-lame-source.tar.gz.sha256"
+  shasum -a 256 "$ROOT_DIR/dist/$SOURCE_PREFIX-opus-source.tar.gz" > "$ROOT_DIR/dist/$SOURCE_PREFIX-opus-source.tar.gz.sha256"
+  shasum -a 256 "$ROOT_DIR/dist/$SOURCE_PREFIX-x265-source.tar.gz" > "$ROOT_DIR/dist/$SOURCE_PREFIX-x265-source.tar.gz.sha256"
+  shasum -a 256 "$ROOT_DIR/dist/$SOURCE_PREFIX-libvpx-source.tar.gz" > "$ROOT_DIR/dist/$SOURCE_PREFIX-libvpx-source.tar.gz.sha256"
+  shasum -a 256 "$ROOT_DIR/dist/$SOURCE_PREFIX-libogg-source.tar.gz" > "$ROOT_DIR/dist/$SOURCE_PREFIX-libogg-source.tar.gz.sha256"
+  shasum -a 256 "$ROOT_DIR/dist/$SOURCE_PREFIX-libvorbis-source.tar.xz" > "$ROOT_DIR/dist/$SOURCE_PREFIX-libvorbis-source.tar.xz.sha256"
+  shasum -a 256 "$ROOT_DIR/dist/$SOURCE_PREFIX-svt-av1-source.tar.bz2" > "$ROOT_DIR/dist/$SOURCE_PREFIX-svt-av1-source.tar.bz2.sha256"
+fi
 tar -czf "$ROOT_DIR/dist/$PACKAGE_NAME.tar.gz" -C "$PACKAGE_ROOT" .
 shasum -a 256 "$ROOT_DIR/dist/$PACKAGE_NAME.tar.gz" > "$ROOT_DIR/dist/$PACKAGE_NAME.tar.gz.sha256"
 cp "$PACKAGE_ROOT/share/ffmpeg-build/build-metadata.txt" "$ROOT_DIR/dist/$PACKAGE_NAME-build-metadata.txt"
-cp "$BUILD_ROOT/configure.log" "$ROOT_DIR/dist/$PACKAGE_NAME-configure.log"
-if [[ -s "$BUILD_ROOT/build.log" ]]; then
-  cp "$BUILD_ROOT/build.log" "$ROOT_DIR/dist/$PACKAGE_NAME-build.log"
-else
-  rm -f "$ROOT_DIR/dist/$PACKAGE_NAME-build.log"
-fi
-cp "$BUILD_ROOT/install.log" "$ROOT_DIR/dist/$PACKAGE_NAME-install.log"
 printf 'Package created: %s/dist/%s.tar.gz\n' "$ROOT_DIR" "$PACKAGE_NAME"
