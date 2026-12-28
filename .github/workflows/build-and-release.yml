@@ -335,6 +335,7 @@ jobs:
   test-homebrew:
     name: Install and test Homebrew formula
     needs: homebrew
+    if: ${{ !cancelled() && needs.homebrew.result == 'success' }}
     runs-on: macos-15
     permissions:
       contents: read
