@@ -293,7 +293,7 @@ cd "$SOURCE_DIR"
   --disable-debug \
   --pkg-config-flags=--static \
   --extra-cflags="-I$DEPS_PREFIX/include" \
-  --extra-ldflags="-L$DEPS_PREFIX/lib -static" \
+  --extra-ldflags="-L$DEPS_PREFIX/lib -static -Wl,-z,stack-size=8388608" \
   --extra-libs="-lstdc++ -lpthread -lm" \
   2>&1 | tee "$BUILD_ROOT/configure.log"
 
