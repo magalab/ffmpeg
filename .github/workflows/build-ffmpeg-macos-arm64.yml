@@ -500,6 +500,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           FFMPEG_VERSION: ${{ needs.resolve.outputs.version }}
+          MISE_USE_VERSIONS_HOST: "0"
         run: |
           set -euo pipefail
           curl -fsSL https://mise.run | sh
