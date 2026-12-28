@@ -341,8 +341,8 @@ EOF
     --enable-static --disable-shared --with-pic \
     --disable-docs --disable-debug \
     2>&1 | tee "$BUILD_ROOT/fribidi-configure.log"
-  make -j"$JOBS" 2>&1 | tee "$BUILD_ROOT/fribidi-build.log"
-  make install 2>&1 | tee "$BUILD_ROOT/fribidi-install.log"
+  make -j"$JOBS" SUBDIRS="gen.tab lib" 2>&1 | tee "$BUILD_ROOT/fribidi-build.log"
+  make install SUBDIRS="gen.tab lib" 2>&1 | tee "$BUILD_ROOT/fribidi-install.log"
   cp "$FRIBIDI_SOURCE_DIR/COPYING" "$DEPS_PREFIX/share/licenses/fribidi-COPYING"
 
   tar -xJf "$HARFBUZZ_ARCHIVE" -C "$BUILD_ROOT"
