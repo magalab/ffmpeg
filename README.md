@@ -11,15 +11,14 @@ The release workflow takes an exact official FFmpeg version, verifies its offici
 ### mise (macOS arm64 & Linux amd64/arm64)
 
 ```sh
-mise use -g 'github:magalab/ffmpeg[version_prefix=ffmpeg-v]@latest'
+mise use -g github:magalab/ffmpeg@latest
 ```
 
 Or in `mise.toml`:
 
 ```toml
-[tools."github:magalab/ffmpeg"]
-version = "latest"
-version_prefix = "ffmpeg-v"
+[tools]
+"github:magalab/ffmpeg" = "latest"
 ```
 
 ### Homebrew (macOS arm64)

@@ -505,6 +505,6 @@ jobs:
           set -euo pipefail
           curl -fsSL https://mise.run | sh
           export PATH="$HOME/.local/bin:$PATH"
-          mise use -g "github:${GITHUB_REPOSITORY}[version_prefix=ffmpeg-v]@${FFMPEG_VERSION}"
+          mise use -g "github:${GITHUB_REPOSITORY}@ffmpeg-v${FFMPEG_VERSION}"
           mise exec -- ffmpeg -version
           mise exec -- ffprobe -version
