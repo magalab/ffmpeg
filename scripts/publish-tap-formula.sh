@@ -52,6 +52,11 @@ class Ffmpeg < Formula
     assert_match "libvpx-vp9", output
     assert_match "libvorbis", output
     assert_match "libsvtav1", output
+    assert_match "libwebp", output
+
+    filters = shell_output("#{bin}/ffmpeg -hide_banner -filters 2>&1")
+    assert_match "drawtext", filters
+    assert_match "subtitles", filters
 
     system bin/"ffmpeg", "-hide_banner", "-v", "error", "-y", "-f", "lavfi",
            "-i", "testsrc2=duration=1:size=320x240:rate=30", "-c:v",

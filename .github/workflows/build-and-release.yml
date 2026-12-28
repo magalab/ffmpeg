@@ -79,6 +79,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
+      - name: Restore static dependencies cache
+        uses: actions/cache@v4
+        with:
+          path: .deps-cache
+          key: deps-v1-macos-arm64-${{ hashFiles('versions/*') }}
+
       - name: Verify official FFmpeg source signature
         id: source
         shell: bash
@@ -121,89 +127,14 @@ jobs:
           FFMPEG_SHA256: ${{ steps.source.outputs.sha256 }}
           FFMPEG_SOURCE_ARCHIVE: ${{ steps.source.outputs.archive }}
           FFMPEG_SOURCE_SIGNATURE: ${{ steps.source.outputs.signature }}
+          DEPS_PREFIX: ${{ github.workspace }}/.deps-cache
           INCLUDE_SOURCES: "1"
           JOBS: "2"
         run: ./scripts/build-ffmpeg-macos-arm64.sh
 
       - name: Smoke-test package on macOS arm64
         shell: bash
-        run: |
-          set -euo pipefail
-          archive="dist/ffmpeg-${{ needs.resolve.outputs.version }}-macos15-arm64.tar.gz"
-          package="$RUNNER_TEMP/ffmpeg-package"
-          mkdir -p "$package"
-          tar -xzf "$archive" -C "$package"
-          ffmpeg="$package/bin/ffmpeg"
-          ffprobe="$package/bin/ffprobe"
-          for binary in "$ffmpeg" "$ffprobe"; do
-            file "$binary" | grep -q 'arm64'
-            otool -l "$binary" | grep -A 4 'LC_BUILD_VERSION' | grep -q 'minos 15.0'
-            if otool -L "$binary" | grep -Eq '/opt/homebrew|/usr/local'; then
-              echo "Unexpected Homebrew runtime dependency in $binary" >&2
-              exit 1
-            fi
-          done
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q h264_videotoolbox
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libx264
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libmp3lame
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libopus
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libx265
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libvpx
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libvpx-vp9
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libvorbis
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libsvtav1
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q ' aac '
-          "$ffmpeg" -hide_banner -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=30' \
-            -f lavfi -i 'sine=frequency=1000:sample_rate=48000:duration=1' \
-            -c:v libx264 -preset ultrafast -b:v 500k -c:a aac -b:a 96k -shortest \
-            "$RUNNER_TEMP/ffmpeg-smoke.mp4"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-smoke.mp4" | grep -qx h264
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -c:v libx265 -preset ultrafast -x265-params log-level=error "$RUNNER_TEMP/ffmpeg-hevc-smoke.mp4"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-hevc-smoke.mp4" | grep -qx hevc
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -pix_fmt yuv420p10le -c:v libx265 -preset ultrafast -x265-params log-level=error \
-            "$RUNNER_TEMP/ffmpeg-hevc10-smoke.mp4"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=pix_fmt \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-hevc10-smoke.mp4" | grep -qx yuv420p10le
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -pix_fmt yuv420p12le -c:v libx265 -preset ultrafast -x265-params log-level=error \
-            "$RUNNER_TEMP/ffmpeg-hevc12-smoke.mp4"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=pix_fmt \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-hevc12-smoke.mp4" | grep -qx yuv420p12le
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -c:v libvpx -deadline realtime -cpu-used 8 -b:v 500k "$RUNNER_TEMP/ffmpeg-vp8-smoke.webm"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vp8-smoke.webm" | grep -qx vp8
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 500k "$RUNNER_TEMP/ffmpeg-vp9-smoke.webm"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vp9-smoke.webm" | grep -qx vp9
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -c:v libsvtav1 -preset 12 -crf 45 "$RUNNER_TEMP/ffmpeg-av1-smoke.mkv"
-          "$ffmpeg" -hide_banner -v error -i "$RUNNER_TEMP/ffmpeg-smoke.mp4" \
-            -vf scale=160:120 -f null -
-          "$ffmpeg" -hide_banner -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=30' \
-            -c:v h264_videotoolbox -b:v 500k "$RUNNER_TEMP/ffmpeg-videotoolbox-smoke.mp4"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-videotoolbox-smoke.mp4" | grep -qx h264
-          "$ffmpeg" -hide_banner -v error -y -f lavfi \
-            -i 'sine=frequency=440:sample_rate=48000:duration=1' -ac 2 \
-            -c:a libopus "$RUNNER_TEMP/ffmpeg-opus-smoke.ogg"
-          "$ffmpeg" -hide_banner -v error -y -f lavfi \
-            -i 'sine=frequency=440:sample_rate=44100:duration=1' \
-            -c:a libmp3lame "$RUNNER_TEMP/ffmpeg-mp3-smoke.mp3"
-          "$ffmpeg" -hide_banner -v error -y -f lavfi \
-            -i 'sine=frequency=440:sample_rate=48000:duration=1' \
-            -c:a libvorbis "$RUNNER_TEMP/ffmpeg-vorbis-smoke.ogg"
-          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-opus-smoke.ogg" | grep -qx opus
-          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-mp3-smoke.mp3" | grep -qx mp3
-          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vorbis-smoke.ogg" | grep -qx vorbis
+        run: ./scripts/smoke-test.sh "dist/ffmpeg-${{ needs.resolve.outputs.version }}-macos15-arm64.tar.gz"
 
       - name: Upload macOS build artifacts
         uses: actions/upload-artifact@v4
@@ -232,6 +163,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+
+      - name: Restore static dependencies cache
+        uses: actions/cache@v4
+        with:
+          path: .deps-cache
+          key: deps-v1-linux-${{ matrix.arch }}-alpine3.21-${{ hashFiles('versions/*') }}
 
       - name: Confirm native architecture
         run: |
@@ -279,91 +216,27 @@ jobs:
             -e FFMPEG_SHA256="$FFMPEG_SHA256" \
             -e FFMPEG_SOURCE_ARCHIVE="/tmp/runner/ffmpeg-$FFMPEG_VERSION.tar.xz" \
             -e FFMPEG_SOURCE_SIGNATURE="/tmp/runner/ffmpeg-$FFMPEG_VERSION.tar.xz.asc" \
+            -e DEPS_PREFIX="/work/.deps-cache" \
             -e INCLUDE_SOURCES="0" \
             -e JOBS="$(nproc)" \
             alpine:3.21 \
             sh -eu -c '
               apk add --no-cache \
-                bash build-base cmake curl git perl pkgconfig \
+                bash build-base cmake curl git gperf perl pkgconfig \
                 tar xz bzip2 gzip diffutils coreutils linux-headers \
                 nasm zlib-dev zlib-static bzip2-dev bzip2-static
               ./scripts/build-ffmpeg-linux-musl.sh
-              chown -R '"$(id -u):$(id -g)"' /work/dist
+              chown -R '"$(id -u):$(id -g)"' /work/dist /work/.deps-cache
             '
 
       - name: Smoke-test static package on Ubuntu host
         run: |
           set -euo pipefail
-          archive="dist/ffmpeg-${{ needs.resolve.outputs.version }}-linux-${{ matrix.arch }}.tar.gz"
-          package="$RUNNER_TEMP/ffmpeg-package"
-          mkdir -p "$package"
-          tar -xzf "$archive" -C "$package"
-          ffmpeg="$package/bin/ffmpeg"
-          ffprobe="$package/bin/ffprobe"
-          for binary in "$ffmpeg" "$ffprobe"; do
-            file "$binary" | grep -q 'statically linked'
-            if readelf -d "$binary" 2>/dev/null | grep -q 'NEEDED'; then
-              echo "Unexpected shared library dependency in $binary" >&2
-              readelf -d "$binary" >&2
-              exit 1
-            fi
-          done
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libx264
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libmp3lame
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libopus
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libx265
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libvpx
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libvpx-vp9
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libvorbis
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q libsvtav1
-          "$ffmpeg" -hide_banner -encoders 2>&1 | grep -q ' aac '
-          "$ffmpeg" -hide_banner -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=30' \
-            -f lavfi -i 'sine=frequency=1000:sample_rate=48000:duration=1' \
-            -c:v libx264 -preset ultrafast -b:v 500k -c:a aac -b:a 96k -shortest \
-            "$RUNNER_TEMP/ffmpeg-smoke.mp4"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-smoke.mp4" | grep -qx h264
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -c:v libx265 -preset ultrafast -x265-params log-level=error "$RUNNER_TEMP/ffmpeg-hevc-smoke.mp4"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-hevc-smoke.mp4" | grep -qx hevc
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -pix_fmt yuv420p10le -c:v libx265 -preset ultrafast -x265-params log-level=error \
-            "$RUNNER_TEMP/ffmpeg-hevc10-smoke.mp4"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=pix_fmt \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-hevc10-smoke.mp4" | grep -qx yuv420p10le
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -pix_fmt yuv420p12le -c:v libx265 -preset ultrafast -x265-params log-level=error \
-            "$RUNNER_TEMP/ffmpeg-hevc12-smoke.mp4"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=pix_fmt \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-hevc12-smoke.mp4" | grep -qx yuv420p12le
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -c:v libvpx -deadline realtime -cpu-used 8 -b:v 500k "$RUNNER_TEMP/ffmpeg-vp8-smoke.webm"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vp8-smoke.webm" | grep -qx vp8
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 500k "$RUNNER_TEMP/ffmpeg-vp9-smoke.webm"
-          "$ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vp9-smoke.webm" | grep -qx vp9
-          "$ffmpeg" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=24' \
-            -c:v libsvtav1 -preset 12 -crf 45 "$RUNNER_TEMP/ffmpeg-av1-smoke.mkv"
-          "$ffmpeg" -hide_banner -v error -i "$RUNNER_TEMP/ffmpeg-smoke.mp4" \
-            -vf scale=160:120 -f null -
-          "$ffmpeg" -hide_banner -v error -y -f lavfi \
-            -i 'sine=frequency=440:sample_rate=48000:duration=1' -ac 2 \
-            -c:a libopus "$RUNNER_TEMP/ffmpeg-opus-smoke.ogg"
-          "$ffmpeg" -hide_banner -v error -y -f lavfi \
-            -i 'sine=frequency=440:sample_rate=44100:duration=1' \
-            -c:a libmp3lame "$RUNNER_TEMP/ffmpeg-mp3-smoke.mp3"
-          "$ffmpeg" -hide_banner -v error -y -f lavfi \
-            -i 'sine=frequency=440:sample_rate=48000:duration=1' \
-            -c:a libvorbis "$RUNNER_TEMP/ffmpeg-vorbis-smoke.ogg"
-          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-opus-smoke.ogg" | grep -qx opus
-          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-mp3-smoke.mp3" | grep -qx mp3
-          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/ffmpeg-vorbis-smoke.ogg" | grep -qx vorbis
+          if ! find /usr/share/fonts -type f \( -name '*.ttf' -o -name '*.otf' -o -name '*.ttc' \) 2>/dev/null | grep -q .; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+          fi
+          ./scripts/smoke-test.sh "dist/ffmpeg-${{ needs.resolve.outputs.version }}-linux-${{ matrix.arch }}.tar.gz"
 
       - name: Upload Linux build artifacts
         uses: actions/upload-artifact@v4
@@ -404,7 +277,7 @@ jobs:
             assets+=("$file")
           done
           ((${#assets[@]} > 0))
-          notes="FFmpeg $version for macOS 15+ (Apple Silicon arm64) and Linux (amd64 / arm64, fully static musl). Includes x264 H.264, x265 HEVC (8/10/12-bit), libvpx VP8/VP9, SVT-AV1, LAME MP3, libopus, and libvorbis encoding. Source archives and license materials are attached."
+          notes="FFmpeg $version for macOS 15+ (arm64) and Linux (amd64 / arm64, fully static musl). Includes x264, x265 (8/10/12-bit), libvpx (VP8/VP9), SVT-AV1, WebP, LAME MP3, Opus, Vorbis, and subtitle/text filters (libass, freetype, harfbuzz, fribidi). Source bundle and license materials are attached."
           if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --repo "$GH_REPO" --clobber
             gh release edit "$tag" --repo "$GH_REPO" --title "FFmpeg $version" --notes "$notes"

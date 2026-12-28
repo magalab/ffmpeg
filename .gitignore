@@ -7,6 +7,8 @@
 DerivedData/
 build/
 dist/
+.deps-cache/
+.DS_Store
 *.dSYM/
 *.xcarchive/
 *.app/
