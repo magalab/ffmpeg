@@ -88,7 +88,7 @@ Both build scripts build in an isolated temporary directory and write packages u
 
 ## Releases
 
-The `Build and release` workflow checks the official FFmpeg archive every Monday at 08:17 UTC. When the archive lists a stable version newer than the repository's latest `ffmpeg-v*` tag, the workflow verifies the official source signature, builds and smoke-tests on macOS 15 arm64, Linux amd64 (musl static), and Linux arm64 (musl static), and publishes a GitHub Release. It then updates and tests the Homebrew Formula in `magalab/homebrew-tap` and tests installation via `mise` on all three platforms. Configure the `HOMEBREW_TAP_TOKEN` repository secret with write access to the tap.
+The `Build and release` workflow checks the official FFmpeg archive every Monday at 08:17 UTC. When the archive lists a stable version newer than the repository's latest `v*` tag, the workflow verifies the official source signature, builds and smoke-tests on macOS 15 arm64, Linux amd64 (musl static), and Linux arm64 (musl static), and publishes a GitHub Release. It then updates and tests the Homebrew Formula in `magalab/homebrew-tap` and tests installation via `mise` on all three platforms. Configure the `HOMEBREW_TAP_TOKEN` repository secret with write access to the tap.
 
 Run the workflow manually with a blank version to check upstream immediately. An explicit version selects an official release. Specifying the latest already-tagged version with `rebuild=false` retries the Homebrew and mise verification steps using the existing Release; setting `rebuild=true` rebuilds all platforms and updates the existing Release assets.
 

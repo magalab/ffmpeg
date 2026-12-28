@@ -48,8 +48,8 @@ jobs:
             exit 1
           }
 
-          latest_tag="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/ffmpeg-v" \
-            | jq -r '.[].ref | select(test("^refs/tags/ffmpeg-v[0-9]+\\.[0-9]+(\\.[0-9]+)?$")) | ltrimstr("refs/tags/ffmpeg-v")' \
+          latest_tag="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" \
+            | jq -r '.[].ref | select(test("^refs/tags/v[0-9]+\\.[0-9]+(\\.[0-9]+)?$")) | ltrimstr("refs/tags/v")' \
             | sort -V | tail -n 1)"
           if [[ -n "$latest_tag" && "$(printf '%s\n%s\n' "$version" "$latest_tag" | sort -V | tail -n 1)" != "$version" ]]; then
             echo "Skipping FFmpeg $version because $latest_tag is already tagged."
@@ -396,7 +396,7 @@ jobs:
         run: |
           set -euo pipefail
           version='${{ needs.resolve.outputs.version }}'
-          tag="ffmpeg-v$version"
+          tag="v$version"
           shopt -s nullglob
           assets=()
           for file in dist/ffmpeg-"$version"-*; do
@@ -435,7 +435,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          gh release download "ffmpeg-v${FFMPEG_VERSION}" \
+          gh release download "v${FFMPEG_VERSION}" \
             --repo "$GITHUB_REPOSITORY" \
             --pattern "ffmpeg-${FFMPEG_VERSION}-macos15-arm64.tar.gz" \
             --dir release-assets
@@ -505,6 +505,6 @@ jobs:
           set -euo pipefail
           curl -fsSL https://mise.run | sh
           export PATH="$HOME/.local/bin:$PATH"
-          mise use -g "github:${GITHUB_REPOSITORY}@ffmpeg-v${FFMPEG_VERSION}"
+          mise use -g "github:${GITHUB_REPOSITORY}@${FFMPEG_VERSION}"
           mise exec -- ffmpeg -version
           mise exec -- ffprobe -version
