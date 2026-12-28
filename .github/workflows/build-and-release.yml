@@ -222,7 +222,7 @@ jobs:
             alpine:3.21 \
             sh -eu -c '
               apk add --no-cache \
-                bash build-base cmake curl git gperf perl pkgconfig \
+                bash build-base cmake curl git gperf perl pkgconfig python3 \
                 tar xz bzip2 gzip diffutils coreutils linux-headers \
                 nasm zlib-dev zlib-static bzip2-dev bzip2-static
               ./scripts/build-ffmpeg-linux-musl.sh
