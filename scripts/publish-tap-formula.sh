@@ -17,7 +17,6 @@ class Ffmpeg < Formula
   desc "Video and audio transcoding tools for Apple Silicon"
   homepage "https://github.com/magalab/ffmpeg"
   url "https://github.com/magalab/ffmpeg/releases/download/v${FFMPEG_VERSION}/ffmpeg-${FFMPEG_VERSION}-macos15-arm64.tar.gz"
-  version "${FFMPEG_VERSION}"
   sha256 "${PACKAGE_SHA256}"
   license "GPL-2.0-or-later"
 
