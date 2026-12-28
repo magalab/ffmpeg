@@ -392,6 +392,7 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           version='${{ needs.resolve.outputs.version }}'
@@ -404,11 +405,11 @@ jobs:
           done
           ((${#assets[@]} > 0))
           notes="FFmpeg $version for macOS 15+ (Apple Silicon arm64) and Linux (amd64 / arm64, fully static musl). Includes x264 H.264, x265 HEVC (8/10/12-bit), libvpx VP8/VP9, SVT-AV1, LAME MP3, libopus, and libvorbis encoding. Source archives and license materials are attached."
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${assets[@]}" --clobber
-            gh release edit "$tag" --title "FFmpeg $version" --notes "$notes"
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --repo "$GH_REPO" --clobber
+            gh release edit "$tag" --repo "$GH_REPO" --title "FFmpeg $version" --notes "$notes"
           else
-            gh release create "$tag" "${assets[@]}" --title "FFmpeg $version" --notes "$notes"
+            gh release create "$tag" "${assets[@]}" --repo "$GH_REPO" --title "FFmpeg $version" --notes "$notes"
           fi
 
   homebrew:
