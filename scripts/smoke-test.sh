@@ -47,15 +47,15 @@ esac
 
 ENCODERS="$("$FFMPEG" -hide_banner -encoders 2>&1)"
 for encoder in libx264 libmp3lame libopus libx265 libvpx libvpx-vp9 libvorbis libsvtav1 libwebp libwebp_anim ' aac '; do
-  printf '%s\n' "$ENCODERS" | grep -q "$encoder" || fail "Missing encoder: $encoder"
+  grep -F "$encoder" >/dev/null <<< "$ENCODERS" || fail "Missing encoder: $encoder"
 done
 if [[ "$OS" == Darwin ]]; then
-  printf '%s\n' "$ENCODERS" | grep -q h264_videotoolbox || fail "Missing encoder: h264_videotoolbox"
+  grep -F 'h264_videotoolbox' >/dev/null <<< "$ENCODERS" || fail "Missing encoder: h264_videotoolbox"
 fi
 
 FILTERS="$("$FFMPEG" -hide_banner -filters 2>&1)"
 for filter in drawtext subtitles ass; do
-  printf '%s\n' "$FILTERS" | grep -Eq "[[:space:]]${filter}[[:space:]]" || fail "Missing filter: $filter"
+  grep -E "[[:space:]]${filter}[[:space:]]" >/dev/null <<< "$FILTERS" || fail "Missing filter: $filter"
 done
 
 "$FFMPEG" -hide_banner -v error -y -f lavfi -i 'testsrc2=duration=1:size=320x240:rate=30' \
